@@ -7,11 +7,15 @@ import { connectToDevice } from "./webrtcListeners";
 import { sendFile, setDataChannelCallbacks } from "./webrtc";
 
 function Icon({ name, size = 19 }) {
-    const paths = {
-        zap: <path d="m13 2-3 9h7l-6 11 3-9H7l6-11Z" />,
+    const icons = {
+        bolt: <path d="m13 2-3 9h7l-6 11 3-9H7l6-11Z" />,
         laptop: <>
             <rect x="4" y="4" width="16" height="12" rx="2" />
             <path d="M2 20h20l-2-4H4l-2 4Z" />
+        </>,
+        phone: <>
+            <rect x="6" y="2" width="12" height="20" rx="2" />
+            <path d="M11 18h2" />
         </>,
         arrow: <path d="M5 12h14m-6-6 6 6-6 6" />,
         copy: <>
@@ -36,9 +40,18 @@ function Icon({ name, size = 19 }) {
             <path d="M12 20h.01" />
         </>,
         check: <path d="m5 12 4 4L19 6" />,
-        smartphone: <>
-            <rect x="6" y="2" width="12" height="20" rx="2" />
-            <path d="M11 18h2" />
+        sparkle: <>
+            <path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z" />
+            <path d="m19 14 1.2 2.8L23 18l-2.8 1.2L19 22l-1.2-2.8L15 18l2.8-1.2L19 14Z" />
+        </>,
+        link: <>
+            <path d="M10 13a5 5 0 0 0 7.1 0l3-3A5 5 0 0 0 13 3l-1.7 1.7" />
+            <path d="M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21l1.7-1.7" />
+        </>,
+        close: <path d="m18 6-12 12M6 6l12 12" />,
+        folder: <>
+            <path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+            <path d="M3 9h18" />
         </>
     };
 
@@ -54,7 +67,7 @@ function Icon({ name, size = 19 }) {
             strokeLinejoin="round"
             aria-hidden="true"
         >
-            {paths[name] || paths.zap}
+            {icons[name] || icons.sparkle}
         </svg>
     );
 }
@@ -93,10 +106,9 @@ function App() {
     const [isSendingFile, setIsSendingFile] = useState(false);
 
     const socketRef = useRef(null);
-    const fileInputRef = useRef(null);
     const peerNameRef = useRef("Other device");
 
-    // Pairing code countdown
+    // Pairing-code countdown
     useEffect(() => {
         if (!codeExpiresAt) {
             setCodeSecondsLeft(0);
@@ -114,17 +126,17 @@ function App() {
             if (remaining === 0) {
                 setPairingCode("");
                 setCodeExpiresAt(null);
-                setStatus("Code expired. Generate a new one.");
+                setStatus("That code expired. Make a fresh one!");
             }
         }
 
         updateCountdown();
-        const timer = setInterval(updateCountdown, 1000);
 
+        const timer = setInterval(updateCountdown, 1000);
         return () => clearInterval(timer);
     }, [codeExpiresAt]);
 
-    // Socket cleanup
+    // Clean up when the app unmounts
     useEffect(() => {
         return () => {
             if (socketRef.current) {
@@ -135,10 +147,10 @@ function App() {
         };
     }, []);
 
-    // Connect device to backend
+    // CONNECT DEVICE
     function handleConnect() {
         if (!deviceName.trim()) {
-            setStatus("Enter a device name first.");
+            setStatus("Give your device a name first.");
             return;
         }
 
@@ -150,13 +162,13 @@ function App() {
         }
 
         setIsSocketConnecting(true);
-        setStatus("Connecting to DropLink...");
+        setStatus("Getting things ready...");
 
         setDataChannelCallbacks({
             onOpen: () => {
                 setIsPeerConnected(true);
                 setIsPairing(false);
-                setStatus("Direct connection established.");
+                setStatus("You're connected. Let the sharing begin!");
             }
         });
 
@@ -169,71 +181,78 @@ function App() {
             newSocket.on("connect", () => {
                 setIsSocketConnected(true);
                 setIsSocketConnecting(false);
-                setStatus("Online. Ready to share.");
+                setStatus("You're online. Ready when you are.");
             });
 
             newSocket.on("connect_error", (err) => {
                 console.error("Socket error:", err);
+
                 setIsSocketConnected(false);
                 setIsSocketConnecting(false);
-                setStatus(`Connection failed: ${err.message}`);
+                setStatus(`Couldn't connect: ${err.message}`);
             });
 
-            newSocket.on("disconnect", () => {
+            newSocket.on("disconnect", (reason) => {
                 setIsSocketConnected(false);
                 setIsSocketConnecting(false);
                 setIsPeerConnected(false);
-                setStatus("Server connection interrupted.");
+
+                if (reason === "io client disconnect") {
+                    setStatus("You've disconnected.");
+                } else {
+                    setStatus("Connection interrupted. Try again.");
+                }
             });
 
-            // Receive generated pairing code
+            // Generated code
             newSocket.on("pairing:code", ({ code, expiresIn }) => {
                 setPairingCode(code);
                 setCodeExpiresAt(Date.now() + expiresIn * 1000);
-                setStatus("Your pairing code is ready.");
+                setStatus("Your code is ready. Go share it!");
             });
 
-            // Device B has found Device A
+            // Device found
             newSocket.on(
                 "pairing:matched",
                 async ({ targetSocketId, targetDeviceName }) => {
-                    peerNameRef.current = targetDeviceName || "Other device";
+                    peerNameRef.current = targetDeviceName || "Your other device";
                     setPeerName(peerNameRef.current);
                     setIsPairing(false);
-                    setStatus(`Connecting to ${peerNameRef.current}...`);
+                    setStatus(`Making a connection to ${peerNameRef.current}...`);
 
                     try {
                         await connectToDevice(newSocket, targetSocketId);
                     } catch (err) {
                         console.error("WebRTC error:", err);
-                        setStatus("Could not establish WebRTC connection.");
+                        setStatus("Couldn't connect to the other device.");
                     }
                 }
             );
 
-            // Device A receives notification
+            // Other device found us
             newSocket.on(
                 "pairing:peer-found",
                 ({ requesterDeviceName }) => {
-                    peerNameRef.current = requesterDeviceName || "Other device";
+                    peerNameRef.current = requesterDeviceName || "Your other device";
                     setPeerName(peerNameRef.current);
-                    setStatus(`${peerNameRef.current} is connecting...`);
+                    setStatus(`${peerNameRef.current} found you! Connecting...`);
                 }
             );
 
+            // Pairing error
             newSocket.on("pairing:error", ({ message }) => {
                 setIsPairing(false);
-                setStatus(message || "Pairing failed.");
+                setStatus(message || "Something went wrong. Try again.");
             });
 
         } catch (err) {
             console.error(err);
             setIsSocketConnecting(false);
-            setStatus("Could not start connection.");
+            setStatus("Couldn't start the connection.");
         }
     }
 
-    // Generate pairing code
+    // GENERATE CODE
     function handleGenerateCode() {
         if (!isSocketConnected || !socket) {
             setStatus("Connect your device first.");
@@ -242,12 +261,12 @@ function App() {
 
         setPairingCode("");
         setCodeExpiresAt(null);
-        setStatus("Generating code...");
+        setStatus("Making your code...");
 
         socket.emit("pairing:create");
     }
 
-    // Join another device
+    // JOIN WITH CODE
     function handleJoin() {
         if (!isSocketConnected || !socket) {
             setStatus("Connect your device first.");
@@ -255,50 +274,52 @@ function App() {
         }
 
         if (!/^\d{6}$/.test(enteredCode)) {
-            setStatus("Enter a valid six-digit code.");
+            setStatus("That code needs six digits.");
             return;
         }
 
         setIsPairing(true);
-        setStatus("Finding device...");
+        setStatus("Looking for your other device...");
 
         socket.emit("pairing:request", {
             code: enteredCode
         });
     }
 
-    // Copy pairing code
+    // COPY CODE
     async function handleCopyCode() {
         if (!pairingCode) return;
 
         try {
             await navigator.clipboard.writeText(pairingCode);
-            setStatus("Pairing code copied.");
+            setStatus("Copied! Send it over.");
         } catch (err) {
             console.error(err);
-            setStatus("Copy unavailable. Select the code manually.");
+            setStatus("Select the code to copy it.");
         }
     }
 
-    // Select a file
+    // SELECT FILE
     function handleFileSelection(file) {
         if (!file) return;
 
         setSelectedFile(file);
-        setStatus("File ready to send.");
+        setStatus("Looking good. Your file is ready.");
     }
 
-    // Drag and drop
+    // DRAG AND DROP
     function handleDrop(event) {
         event.preventDefault();
         setIsDragging(false);
 
         const file = event.dataTransfer.files?.[0];
 
-        if (file) handleFileSelection(file);
+        if (file) {
+            handleFileSelection(file);
+        }
     }
 
-    // Send file over WebRTC
+    // SEND FILE
     async function handleSendFile() {
         if (!selectedFile || !isPeerConnected || isSendingFile) return;
 
@@ -308,17 +329,17 @@ function App() {
 
             await sendFile(selectedFile);
 
-            setStatus("File sent successfully.");
+            setStatus("Sent! Your file is on its way.");
         } catch (err) {
             console.error("File transfer error:", err);
-            setStatus("File transfer failed.");
+            setStatus("That didn't work. Let's try again.");
         } finally {
             setIsSendingFile(false);
         }
     }
 
     const connectionLabel = isPeerConnected
-        ? "DIRECT LINK ACTIVE"
+        ? "CONNECTED"
         : isSocketConnected
             ? "READY TO PAIR"
             : isSocketConnecting
@@ -346,21 +367,22 @@ function App() {
 
             <div className="app-container">
 
-                {/* NAVIGATION */}
+                {/* HEADER */}
                 <header className="topbar">
-                    <div className="brand">
+                    <a className="brand" href="/" aria-label="DropLink home">
                         <div className="brand-mark">
-                            <Icon name="zap" size={19} />
+                            <Icon name="bolt" size={20} />
                         </div>
 
                         <span className="brand-name">
                             drop<span>link</span>
+                            <span className="brand-period">.</span>
                         </span>
-                    </div>
+                    </a>
 
                     <div className="topbar-right">
                         <span className="topbar-caption">
-                            DIRECT TRANSFER PROTOCOL
+                            A LITTLE SPACE TO SHARE
                         </span>
 
                         <div className={`connection-pill ${isSocketConnected ? "online" : ""}`}>
@@ -374,76 +396,101 @@ function App() {
                 <section className="hero">
                     <div className="hero-content">
                         <div className="eyebrow">
-                            <span className="eyebrow-line" />
-                            PEER-TO-PEER FILE SHARING
+                            <span className="eyebrow-sparkle">
+                                <Icon name="sparkle" size={14} />
+                            </span>
+                            SHARING, MADE SIMPLE
                         </div>
 
                         <h1>
-                            Your files.
+                            Send it.
                             <br />
-                            <span>Your connection.</span>
+                            <span>Don't overthink it.</span>
                         </h1>
 
                         <p className="hero-description">
-                            Move anything, directly between your devices.
-                            No cloud uploads. No accounts. Just a connection.
+                            That photo, that video, that ridiculously large folder.
+                            Get it from one device to another without the fuss.
                         </p>
 
-                        <div className="hero-details">
+                        <div className="hero-tags">
                             <span>
                                 <Icon name="shield" size={15} />
-                                Private by design
+                                Just between you
                             </span>
 
                             <span>
-                                <Icon name="wifi" size={15} />
-                                Direct device transfer
+                                <Icon name="sparkle" size={15} />
+                                No account needed
                             </span>
                         </div>
+
+                        <a className="hero-scroll" href="#connect">
+                            LET'S GET YOU CONNECTED
+                            <span><Icon name="arrow" size={15} /></span>
+                        </a>
                     </div>
 
-                    {/* CONNECTION VISUAL */}
+                    {/* FLOATING ILLUSTRATION */}
                     <div className="hero-art">
-                        <div className="orbit orbit-one" />
-                        <div className="orbit orbit-two" />
-                        <div className="orbit orbit-three" />
+                        <div className="art-glow" />
+                        <div className="art-orbit orbit-one" />
+                        <div className="art-orbit orbit-two" />
+                        <div className="art-orbit orbit-three" />
 
-                        <div className="art-center">
-                            <div className="art-device art-device-left">
+                        <div className="art-spark spark-one">✳</div>
+                        <div className="art-spark spark-two">✦</div>
+                        <div className="art-spark spark-three">·</div>
+
+                        <div className="art-device art-device-left">
+                            <div className="art-device-icon">
                                 <Icon name="laptop" size={31} />
-                                <span>DEVICE A</span>
                             </div>
-
-                            <div className="art-connection">
-                                <span className="art-packet packet-one" />
-                                <span className="art-packet packet-two" />
-                                <span className="art-packet packet-three" />
-                            </div>
-
-                            <div className="art-device art-device-right">
-                                <Icon name="smartphone" size={29} />
-                                <span>DEVICE B</span>
-                            </div>
+                            <span>YOUR DEVICE</span>
                         </div>
 
-                        <div className="art-label">
-                            <span className="art-label-dot" />
-                            NO CLOUD IN BETWEEN
+                        <div className="art-connection">
+                            <span className="art-packet packet-one" />
+                            <span className="art-packet packet-two" />
+                            <span className="art-packet packet-three" />
                         </div>
 
-                        <div className="art-coordinate">P2P / 001</div>
+                        <div className="art-device art-device-right">
+                            <div className="art-device-icon">
+                                <Icon name="phone" size={29} />
+                            </div>
+                            <span>THE OTHER ONE</span>
+                        </div>
+
+                        <div className="art-floating-card">
+                            <div className="floating-file-icon">
+                                <Icon name="file" size={19} />
+                            </div>
+                            <div>
+                                <strong>Something good.</strong>
+                                <span>On its way over</span>
+                            </div>
+                            <span className="floating-check">
+                                <Icon name="check" size={13} />
+                            </span>
+                        </div>
+
+                        <div className="art-caption">
+                            <span />
+                            GOOD THINGS GO BOTH WAYS
+                        </div>
                     </div>
                 </section>
 
-                {/* PAIRING PANELS */}
-                <section className="connection-grid">
+                {/* CONNECT */}
+                <section className="connection-grid" id="connect">
 
                     {/* YOUR DEVICE */}
                     <article className="panel device-panel">
                         <div className="panel-top">
                             <div className="panel-kicker">
                                 <span className="panel-number">01</span>
-                                YOUR DEVICE
+                                YOUR SIDE OF THINGS
                             </div>
 
                             <span className="panel-icon dark-icon">
@@ -453,19 +500,18 @@ function App() {
 
                         <div className="panel-heading">
                             <h2>
-                                Make yourself
+                                Say hello,
                                 <br />
-                                <span>discoverable.</span>
+                                <span>from this device.</span>
                             </h2>
 
                             <p>
-                                Name your device and get ready to share
-                                something.
+                                Give this device a name. Something you'll recognise.
                             </p>
                         </div>
 
                         <div className="device-form">
-                            <label htmlFor="device-name">DEVICE NAME</label>
+                            <label htmlFor="device-name">WHAT SHOULD WE CALL IT?</label>
 
                             <div className="device-input">
                                 <Icon name="laptop" size={18} />
@@ -473,7 +519,7 @@ function App() {
                                 <input
                                     id="device-name"
                                     type="text"
-                                    placeholder="e.g. My Laptop"
+                                    placeholder="My laptop, maybe?"
                                     value={deviceName}
                                     maxLength={30}
                                     onChange={(e) => setDeviceName(e.target.value)}
@@ -489,10 +535,10 @@ function App() {
                                 disabled={isSocketConnected || isSocketConnecting}
                             >
                                 {isSocketConnected
-                                    ? "Device is online"
+                                    ? "You're all set"
                                     : isSocketConnecting
-                                        ? "Connecting..."
-                                        : "Connect this device"}
+                                        ? "One second..."
+                                        : "Bring this device online"}
 
                                 <Icon name="arrow" size={17} />
                             </button>
@@ -500,12 +546,12 @@ function App() {
 
                         <div className="code-card">
                             <div className="code-card-top">
-                                <span>YOUR PAIRING CODE</span>
+                                <span>YOUR LITTLE SECRET CODE</span>
 
                                 <span className="code-expiry">
                                     {pairingCode
                                         ? `${minutes}:${seconds} LEFT`
-                                        : "VALID FOR 2 MIN"}
+                                        : "GOOD FOR 2 MINUTES"}
                                 </span>
                             </div>
 
@@ -541,8 +587,8 @@ function App() {
                             <div className="code-card-bottom">
                                 <span>
                                     {pairingCode
-                                        ? "Share this code with the other device."
-                                        : "A fresh code for a new connection."}
+                                        ? "Pass it to the other device."
+                                        : "A fresh code whenever you need one."}
                                 </span>
 
                                 <Icon name="shield" size={15} />
@@ -554,9 +600,13 @@ function App() {
                             onClick={handleGenerateCode}
                             disabled={!isSocketConnected}
                         >
-                            <Icon name="zap" size={17} />
-                            Generate pairing code
+                            <Icon name="sparkle" size={17} />
+                            Make me a pairing code
                         </button>
+
+                        <p className="panel-footnote">
+                            Your code is temporary. It disappears after two minutes.
+                        </p>
                     </article>
 
                     {/* JOIN DEVICE */}
@@ -564,30 +614,30 @@ function App() {
                         <div className="panel-top">
                             <div className="panel-kicker">
                                 <span className="panel-number">02</span>
-                                JOIN A DEVICE
+                                THE OTHER SIDE
                             </div>
 
                             <span className="panel-icon light-icon">
-                                <Icon name="wifi" size={19} />
+                                <Icon name="link" size={19} />
                             </span>
                         </div>
 
                         <div className="panel-heading">
                             <h2>
-                                Have a code?
+                                Got a code?
                                 <br />
-                                <span>Let's make a link.</span>
+                                <span>Come on in.</span>
                             </h2>
 
                             <p>
-                                Enter the six-digit code displayed on
-                                the device you want to connect to.
+                                Enter the code from your other device.
+                                We'll take care of the introduction.
                             </p>
                         </div>
 
                         <div className="join-form">
                             <label htmlFor="pairing-code">
-                                SIX-DIGIT PAIRING CODE
+                                YOUR SIX-DIGIT CODE
                             </label>
 
                             <div className="pairing-input-wrap">
@@ -626,7 +676,7 @@ function App() {
                                     isPeerConnected
                                 }
                             >
-                                {isPairing ? "Finding device..." : "Connect to device"}
+                                {isPairing ? "Finding your device..." : "Let's connect"}
                                 <Icon name="arrow" size={18} />
                             </button>
                         </div>
@@ -642,13 +692,13 @@ function App() {
                             <div className="status-card-content">
                                 <span>
                                     {isPeerConnected
-                                        ? "DIRECT CONNECTION"
-                                        : "CONNECTION STATUS"}
+                                        ? "LOOK WHO'S HERE"
+                                        : "WHERE THINGS STAND"}
                                 </span>
 
                                 <strong>
                                     {isPeerConnected
-                                        ? `Connected to ${peerName}`
+                                        ? `Together with ${peerName}!`
                                         : status}
                                 </strong>
                             </div>
@@ -662,38 +712,36 @@ function App() {
                             </div>
 
                             <p>
-                                Your devices negotiate a direct WebRTC
-                                connection. The file itself does not
-                                pass through your application server.
+                                Your files go straight to the other device.
+                                No account, no upload folder, no extra steps.
                             </p>
                         </div>
 
                         <div className="join-decoration">
-                            <span>NO ACCOUNT</span>
+                            <span>YOUR STUFF</span>
                             <span className="decoration-dot" />
-                            <span>NO CLOUD STORAGE</span>
+                            <span>YOUR DEVICES</span>
                             <span className="decoration-dot" />
-                            <span>DIRECT P2P</span>
+                            <span>YOUR WAY</span>
                         </div>
                     </article>
                 </section>
 
                 {/* FILE TRANSFER */}
                 <section className="transfer-layout">
-
                     <article className="panel transfer-panel">
                         <div className="section-heading">
                             <div>
                                 <div className="panel-kicker">
                                     <span className="panel-number">03</span>
-                                    TRANSFER CONSOLE
+                                    THE FUN PART
                                 </div>
 
-                                <h2>Send something.</h2>
+                                <h2>Okay, let's send something.</h2>
 
                                 <p>
-                                    Drop a file into the transfer zone.
-                                    It goes directly to the other device.
+                                    A photo, a document, a video. Whatever
+                                    you've got, bring it along.
                                 </p>
                             </div>
 
@@ -713,7 +761,6 @@ function App() {
                             onDrop={handleDrop}
                         >
                             <input
-                                ref={fileInputRef}
                                 id="file-picker"
                                 type="file"
                                 onChange={(e) => {
@@ -724,8 +771,8 @@ function App() {
 
                             <div className="drop-icon">
                                 <Icon
-                                    name={selectedFile ? "file" : "upload"}
-                                    size={26}
+                                    name={selectedFile ? "file" : "folder"}
+                                    size={27}
                                 />
                             </div>
 
@@ -734,16 +781,16 @@ function App() {
                                     <strong>{selectedFile.name}</strong>
                                     <span>{formatBytes(selectedFile.size)}</span>
                                     <span className="change-file">
-                                        Click to choose another file
+                                        Click to pick something else
                                     </span>
                                 </div>
                             ) : (
                                 <div className="drop-copy">
-                                    <strong>Drop it here.</strong>
+                                    <strong>Drop your stuff right here.</strong>
                                     <span>
-                                        Drag a file or <b>browse your device</b>
+                                        Or <b>browse your files</b> to find something.
                                     </span>
-                                    <small>Any file type · Direct transfer</small>
+                                    <small>Photos, videos, documents and more.</small>
                                 </div>
                             )}
 
@@ -755,9 +802,10 @@ function App() {
                         <div className="transfer-bottom">
                             <div className="transfer-info">
                                 <span className={`transfer-indicator ${isPeerConnected ? "active" : ""}`} />
+
                                 {isPeerConnected
-                                    ? `LINK ACTIVE · ${peerName}`
-                                    : "WAITING FOR CONNECTION"}
+                                    ? `Ready to send to ${peerName}`
+                                    : "Your other device isn't here yet"}
                             </div>
 
                             <button
@@ -769,101 +817,26 @@ function App() {
                                     isSendingFile
                                 }
                             >
-                                {isSendingFile ? "Sending..." : "Send file"}
+                                {isSendingFile ? "Sending your file..." : "Send it over"}
                                 <Icon name="arrow" size={17} />
                             </button>
                         </div>
                     </article>
-
-                    {/* CONNECTION INFO */}
-                    <aside className="panel connection-panel">
-                        <div className="panel-kicker">
-                            <span className="panel-number">04</span>
-                            UNDER THE HOOD
-                        </div>
-
-                        <h2>
-                            Nothing in
-                            <br />
-                            the middle.
-                        </h2>
-
-                        <div className="network-visual">
-                            <div className="network-node">
-                                <Icon name="laptop" size={21} />
-                                <span>YOU</span>
-                            </div>
-
-                            <div className="network-line">
-                                <span className="network-pulse" />
-                                <span className="network-line-label">WEBRTC</span>
-                            </div>
-
-                            <div className="network-node">
-                                <Icon name="smartphone" size={21} />
-                                <span>PEER</span>
-                            </div>
-                        </div>
-
-                        <div className="architecture-list">
-                            <div className="architecture-item">
-                                <span className="architecture-symbol">01</span>
-                                <div>
-                                    <strong>Socket.IO</strong>
-                                    <span>Finds and connects devices</span>
-                                </div>
-                                <span className="architecture-state">
-                                    {isSocketConnected ? "ONLINE" : "IDLE"}
-                                </span>
-                            </div>
-
-                            <div className="architecture-item">
-                                <span className="architecture-symbol">02</span>
-                                <div>
-                                    <strong>WebRTC</strong>
-                                    <span>Creates a direct data channel</span>
-                                </div>
-                                <span className="architecture-state">
-                                    {isPeerConnected ? "ACTIVE" : "IDLE"}
-                                </span>
-                            </div>
-
-                            <div className="architecture-item">
-                                <span className="architecture-symbol">03</span>
-                                <div>
-                                    <strong>DataChannel</strong>
-                                    <span>Moves the file between devices</span>
-                                </div>
-                                <span className="architecture-state">
-                                    {isPeerConnected ? "READY" : "WAIT"}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div className="connection-panel-foot">
-                            <Icon name="shield" size={16} />
-                            <span>
-                                Your backend coordinates the connection.
-                                Your file travels peer-to-peer.
-                            </span>
-                        </div>
-                    </aside>
                 </section>
 
                 {/* FOOTER */}
                 <footer className="footer">
                     <div className="footer-brand">
                         <span className="footer-mark">d.</span>
-                        <span>Made for moving things.</span>
+                        <span>A little less hassle. A lot more sharing.</span>
                     </div>
 
                     <div className="footer-right">
-                        <span>PEER-TO-PEER, ALWAYS</span>
+                        <span>MADE FOR YOUR DEVICES</span>
                         <span className="footer-dot" />
                         <span>DROPLINK © 2026</span>
                     </div>
                 </footer>
-
             </div>
         </main>
     );
