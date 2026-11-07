@@ -1,10 +1,13 @@
 import { io } from "socket.io-client";
 import { setupWebRTCListeners } from "./webrtcListeners";
 
+const BACKEND_URL =
+    import.meta.env.VITE_BACKEND_URL || "http://localhost:5000";
+
 let socket;
 
 export function connectSocket(deviceName) {
-    socket = io("http://localhost:5000", {
+    socket = io(BACKEND_URL, {
         auth: {
             deviceName: deviceName
         }
